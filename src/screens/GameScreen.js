@@ -11,6 +11,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import PuzzleBoard from '../components/PuzzleBoard';
+import { cacheLevel, loadCachedLevel } from '../utils/storage';
 import {
   canBentArrowExit,
   findValidBentMoves,
@@ -36,9 +37,10 @@ const safeVibrate = (pattern) => {
 export default function GameScreen({ initialLevel = 1, onHome }) {
   const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const initialLevelData = useRef(generateBentLevel(initialLevel)).current;
   const [levelNum, setLevelNum] = useState(initialLevel);
-  const [levelData, setLevelData] = useState(() => generateBentLevel(initialLevel));
-  const [arrows, setArrows] = useState(() => levelData.arrows);
+  const [levelData, setLevelData] = useState(initialLevelData);
+  const [arrows, setArrows] = useState(initialLevelData.arrows);
   const [hearts, setHearts] = useState(MAX_HEARTS);
   const [hintsLeft, setHintsLeft] = useState(3);
   const [showGuides, setShowGuides] = useState(false);
@@ -68,6 +70,22 @@ export default function GameScreen({ initialLevel = 1, onHome }) {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    loadCachedLevel(initialLevel).then((cachedLevel) => {
+      if (cancelled) return;
+      if (cachedLevel?.arrows && cachedLevel.gridSize) {
+        setLevelData(cachedLevel);
+        setArrows(cachedLevel.arrows);
+      } else {
+        cacheLevel(initialLevelData);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialLevel, initialLevelData]);
+
+  useEffect(() => {
     if (isComplete || isGameOver || isPaused) return undefined;
     const timer = setInterval(() => {
       setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
@@ -84,6 +102,7 @@ export default function GameScreen({ initialLevel = 1, onHome }) {
     if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
     if (blockTimerRef.current) clearTimeout(blockTimerRef.current);
     const next = generateBentLevel(num);
+    cacheLevel(next);
     setLevelNum(num);
     setLevelData(next);
     setArrows(next.arrows);

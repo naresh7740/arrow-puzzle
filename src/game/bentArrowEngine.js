@@ -32,11 +32,15 @@ function mulberry32(seed) {
 }
 
 export function getDifficultyForLevel(levelNumber) {
-  if (levelNumber <= 10) return 'EASY';
-  if (levelNumber <= 30) return 'MEDIUM';
-  if (levelNumber <= 60) return 'HARD';
-  if (levelNumber <= 100) return 'EXPERT';
+  if (levelNumber <= 5) return 'EASY';
+  if (levelNumber <= 10) return 'MEDIUM';
+  if (levelNumber <= 15) return 'HARD';
+  if (levelNumber <= 20) return 'EXPERT';
   return 'MASTER';
+}
+
+export function getTargetArrowCount(levelNumber) {
+  return Math.min(28, 6 + Math.floor((Math.max(1, levelNumber) - 1) / 5) * 2);
 }
 
 export function getArrowDirectionFromCells(cells) {
@@ -52,7 +56,11 @@ export function getArrowDirectionFromCells(cells) {
   return null;
 }
 
-export function isValidArrow(arrow, gridSize) {
+function isInsideGrid(r, c, gridSize) {
+  return r >= 0 && r < gridSize && c >= 0 && c < gridSize;
+}
+
+function isArrowShapeValid(arrow, gridSize) {
   if (!arrow || !Array.isArray(arrow.cells) || arrow.cells.length < 2) {
     return false;
   }
@@ -63,7 +71,7 @@ export function isValidArrow(arrow, gridSize) {
     if (!Array.isArray(cell) || cell.length !== 2) return false;
     const [r, c] = cell;
     if (!Number.isInteger(r) || !Number.isInteger(c)) return false;
-    if (r < 0 || r >= gridSize || c < 0 || c >= gridSize) return false;
+    if (!isInsideGrid(r, c, gridSize)) return false;
 
     const key = `${r},${c}`;
     if (seen.has(key)) return false;
@@ -77,6 +85,40 @@ export function isValidArrow(arrow, gridSize) {
 
   const derivedDir = getArrowDirectionFromCells(arrow.cells);
   return derivedDir !== null && (!arrow.dir || arrow.dir === derivedDir);
+}
+
+export function getArrowEscapePath(arrow, gridSize) {
+  if (!isArrowShapeValid(arrow, gridSize)) return [];
+
+  const dir = getArrowDirectionFromCells(arrow.cells);
+  const [dr, dc] = DIRS[dir];
+  const [headR, headC] = arrow.cells[arrow.cells.length - 1];
+  const path = [];
+  let r = headR + dr;
+  let c = headC + dc;
+
+  while (isInsideGrid(r, c, gridSize)) {
+    path.push([r, c]);
+    r += dr;
+    c += dc;
+  }
+
+  return path;
+}
+
+export function isArrowEscapePathClear(arrow, gridSize) {
+  if (!isArrowShapeValid(arrow, gridSize)) return false;
+
+  const ownBody = new Set(
+    arrow.cells.slice(0, -1).map(([r, c]) => `${r},${c}`)
+  );
+  return getArrowEscapePath(arrow, gridSize).every(
+    ([r, c]) => !ownBody.has(`${r},${c}`)
+  );
+}
+
+export function isValidArrow(arrow, gridSize) {
+  return isArrowEscapePathClear(arrow, gridSize);
 }
 
 export function validateLevelArrows(arrows, gridSize) {
@@ -111,13 +153,13 @@ export function validateLevelArrows(arrows, gridSize) {
 
 export function canBentArrowExit(arrows, arrowId, gridSize) {
   const target = arrows.find((a) => a.id === arrowId);
-  if (!target || !Array.isArray(target.cells) || target.cells.length < 2) {
-    return { clear: false, blockerId: null };
+  if (!target || !isValidArrow(target, gridSize)) {
+    return { clear: false, blockerId: arrowId, reason: 'invalid-arrow' };
   }
 
   const dir = getArrowDirectionFromCells(target.cells);
   if (!dir || !DIRS[dir]) {
-    return { clear: false, blockerId: null };
+    return { clear: false, blockerId: arrowId, reason: 'invalid-direction' };
   }
 
   const occupied = new Map();
@@ -128,21 +170,14 @@ export function canBentArrowExit(arrows, arrowId, gridSize) {
     }
   }
 
-  const head = target.cells[target.cells.length - 1];
-  const [dr, dc] = DIRS[dir];
-  let r = head[0] + dr;
-  let c = head[1] + dc;
-
-  while (r >= 0 && r < gridSize && c >= 0 && c < gridSize) {
+  for (const [r, c] of getArrowEscapePath(target, gridSize)) {
     const key = `${r},${c}`;
     if (occupied.has(key)) {
-      return { clear: false, blockerId: occupied.get(key) };
+      return { clear: false, blockerId: occupied.get(key), reason: 'blocked' };
     }
-    r += dr;
-    c += dc;
   }
 
-  return { clear: true, blockerId: null };
+  return { clear: true, blockerId: null, reason: null };
 }
 
 export function findValidBentMoves(arrows, gridSize) {
@@ -150,6 +185,10 @@ export function findValidBentMoves(arrows, gridSize) {
 }
 
 export function isPuzzleSolvable(arrows, gridSize) {
+  if (!Array.isArray(arrows)) return false;
+  const validated = validateLevelArrows(arrows, gridSize);
+  if (validated.length !== arrows.length) return false;
+
   let remaining = [...arrows];
   while (remaining.length > 0) {
     const movable = remaining.find((a) => canBentArrowExit(remaining, a.id, gridSize).clear);
@@ -162,7 +201,7 @@ export function isPuzzleSolvable(arrows, gridSize) {
 export function generateBentLevel(levelNumber) {
   const rand = mulberry32(levelNumber * 2654435761 + 1013904223);
   const gridSize = levelNumber <= 10 ? 8 : levelNumber <= 30 ? 10 : 12;
-  const targetArrows = Math.min(28, 6 + Math.floor(levelNumber * 0.55));
+  const targetArrows = getTargetArrowCount(levelNumber);
 
   const occupied = new Set();
   const arrows = [];
@@ -251,19 +290,38 @@ export function generateBentLevel(levelNumber) {
       curC = chosen.nc;
     }
 
-    for (const [r, c] of cells) {
-      occupied.add(`${r},${c}`);
-    }
-
-    arrows.push({
+    const candidate = {
       id: `arrow-${levelNumber}-${arrows.length + 1}`,
       cells,
       dir: chosenDir,
       color: ARROW_COLORS[arrows.length % ARROW_COLORS.length],
-    });
+    };
+
+    // Validate the complete shape before reserving its cells. This rejects
+    // bodies that cross their own forward escape path.
+    if (!isValidArrow(candidate, gridSize)) continue;
+
+    for (const [r, c] of cells) {
+      occupied.add(`${r},${c}`);
+    }
+
+    arrows.push(candidate);
   }
 
   const validatedArrows = validateLevelArrows(arrows, gridSize);
+
+  if (
+    validatedArrows.length !== arrows.length ||
+    !isPuzzleSolvable(validatedArrows, gridSize)
+  ) {
+    return {
+      id: levelNumber,
+      gridSize,
+      arrows: [],
+      difficulty: getDifficultyForLevel(levelNumber),
+      rewardCoins: 25 + (levelNumber % 5) * 5,
+    };
+  }
 
   return {
     id: levelNumber,

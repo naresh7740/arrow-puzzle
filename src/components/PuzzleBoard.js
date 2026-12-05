@@ -1,7 +1,11 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, StyleSheet, Dimensions } from 'react-native';
-import Svg, { G, Polyline, Polygon, Line } from 'react-native-svg';
-import { getArrowDirectionFromCells, validateLevelArrows } from '../game/bentArrowEngine';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import Svg, { Circle, G, Polyline, Polygon, Line } from 'react-native-svg';
+import {
+  getArrowDirectionFromCells,
+  getArrowEscapePath,
+  validateLevelArrows,
+} from '../game/bentArrowEngine';
 
 const DIR_VEC = {
   up: [0, -1],
@@ -88,9 +92,12 @@ export default function PuzzleBoard({
   blockedId,
   hintId,
   showGuides,
+  showGrid = false,
   onTapArrow,
+  boardSize,
 }) {
   const [exitProgress, setExitProgress] = useState(0);
+  const { width: viewportWidth } = useWindowDimensions();
 
   useEffect(() => {
     if (!exitingId) {
@@ -116,35 +123,49 @@ export default function PuzzleBoard({
 
   const validArrows = useMemo(() => validateLevelArrows(arrows, gridSize), [arrows, gridSize]);
 
-  const boardDim = Math.min(Dimensions.get('window').width - 32, 420);
+  const boardDim = boardSize || Math.min(viewportWidth - 32, 420);
   const vb = 1000;
   const pad = 44;
   const inner = vb - pad * 2;
   const step = inner / gridSize;
   const cellCenter = (r, c) => [pad + (c + 0.5) * step, pad + (r + 0.5) * step];
-  const strokeW = Math.max(8, Math.min(15, step * 0.18));
+  const strokeW = Math.max(5.5, Math.min(15, step * 0.18));
   const headSize = strokeW * 1.55;
-
-  useEffect(() => {
-    if (!__DEV__) return;
-    const localStep = inner / gridSize;
-    const toPoint = (r, c) => [pad + (c + 0.5) * localStep, pad + (r + 0.5) * localStep];
-    for (const arrow of validArrows) {
-      const pts = arrow.cells.map(([r, c]) => toPoint(r, c));
-      const segDir = getFinalSegmentDirection(pts);
-      const endpoint = pts[pts.length - 1];
-      const angleDeg = segDir
-        ? Math.round((Math.atan2(segDir.uy, segDir.ux) * 180) / Math.PI)
-        : null;
-      console.log(
-        `[PuzzleBoard] ${arrow.id} (${arrow.color}) cells=${JSON.stringify(arrow.cells)} endpoint=${JSON.stringify(endpoint)} rot=${angleDeg}deg`
-      );
-    }
-  }, [validArrows, gridSize, inner, pad]);
 
   return (
     <View style={[styles.boardCard, { width: boardDim, height: boardDim }]}>
       <Svg width="100%" height="100%" viewBox={`0 0 ${vb} ${vb}`}>
+        {showGrid && (
+          <G pointerEvents="none" opacity={0.28}>
+            {Array.from({ length: gridSize * gridSize }).map((_, index) => {
+              const row = Math.floor(index / gridSize);
+              const col = index % gridSize;
+              const [x, y] = cellCenter(row, col);
+              return <Circle key={`grid-${row}-${col}`} cx={x} cy={y} r={3.2} fill="#7d799b" />;
+            })}
+          </G>
+        )}
+        <G pointerEvents="none">
+          {validArrows.map((arrow) => (
+            <G
+              key={`escape-dots-${arrow.id}`}
+              opacity={showGuides ? 0.34 : 0.14}
+            >
+              {getArrowEscapePath(arrow, gridSize).map(([row, col], index) => {
+                const [x, y] = cellCenter(row, col);
+                return (
+                  <Circle
+                    key={`escape-dot-${arrow.id}-${index}`}
+                    cx={x}
+                    cy={y}
+                    r={showGuides ? 3.6 : 2.6}
+                    fill={showGuides ? arrow.color : '#d9dcf4'}
+                  />
+                );
+              })}
+            </G>
+          ))}
+        </G>
         {showGuides &&
           validArrows.map((arrow) => {
             const head = arrow.cells[arrow.cells.length - 1];
@@ -216,7 +237,7 @@ export default function PuzzleBoard({
                 points={pointsStr}
                 fill="none"
                 stroke="rgba(0,0,0,0.01)"
-                strokeWidth={Math.max(44, step * 0.75)}
+                strokeWidth={Math.max(40, Math.min(58, step * 0.62))}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />

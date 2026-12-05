@@ -30,11 +30,16 @@ class ErrorBoundary extends React.Component<
 export default function App() {
   const [screen, setScreen] = useState('home');
   const [currentLevel, setCurrentLevel] = useState(1);
+  const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    loadSaveData().then((data) => {
-      if (data?.currentLevel) setCurrentLevel(data.currentLevel);
-    });
+    loadSaveData()
+      .then((data) => {
+        if (data?.currentLevel) setCurrentLevel(data.currentLevel);
+      })
+      .finally(() => {
+        setIsReady(true);
+      });
   }, []);
 
   return (
@@ -42,7 +47,9 @@ export default function App() {
       <ErrorBoundary>
         <SafeAreaView style={styles.root}>
           <StatusBar barStyle="light-content" />
-          {screen === 'home' ? (
+          {!isReady ? (
+            <View style={styles.home} />
+          ) : screen === 'home' ? (
             <View style={styles.home}>
               <Text style={styles.logo}>ARROW ESCAPE</Text>
               <Text style={styles.subtitle}>Puzzle Game • React Native CLI</Text>
@@ -51,7 +58,11 @@ export default function App() {
               </TouchableOpacity>
             </View>
           ) : (
-            <GameScreen initialLevel={currentLevel} onHome={() => setScreen('home')} />
+            <GameScreen
+              initialLevel={currentLevel}
+              onHome={() => setScreen('home')}
+              onLevelChange={setCurrentLevel}
+            />
           )}
         </SafeAreaView>
       </ErrorBoundary>

@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "android": "react-native run-android",
+    "build": "node scripts/build-apk.js",
     "clean": "cd android && ./gradlew clean",
     "dev": "react-native start",
     "ios": "react-native run-ios",

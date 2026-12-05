@@ -11,7 +11,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import PuzzleBoard from '../components/PuzzleBoard';
-import { cacheLevel, loadCachedLevel } from '../utils/storage';
+import { cacheLevel, loadCachedLevel, saveCurrentLevel } from '../utils/storage';
 import {
   canBentArrowExit,
   findValidBentMoves,
@@ -34,7 +34,7 @@ const safeVibrate = (pattern) => {
   }
 };
 
-export default function GameScreen({ initialLevel = 1, onHome }) {
+export default function GameScreen({ initialLevel = 1, onHome, onLevelChange }) {
   const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const initialLevelData = useRef(generateBentLevel(initialLevel)).current;
@@ -70,6 +70,7 @@ export default function GameScreen({ initialLevel = 1, onHome }) {
   }, []);
 
   useEffect(() => {
+    saveCurrentLevel(initialLevel);
     let cancelled = false;
     loadCachedLevel(initialLevel).then((cachedLevel) => {
       if (cancelled) return;
@@ -103,6 +104,8 @@ export default function GameScreen({ initialLevel = 1, onHome }) {
     if (blockTimerRef.current) clearTimeout(blockTimerRef.current);
     const next = generateBentLevel(num);
     cacheLevel(next);
+    saveCurrentLevel(num);
+    onLevelChange?.(num);
     setLevelNum(num);
     setLevelData(next);
     setArrows(next.arrows);
@@ -118,7 +121,7 @@ export default function GameScreen({ initialLevel = 1, onHome }) {
     setStartedAt(Date.now());
     setElapsedSeconds(0);
     setCompletionStats(null);
-  }, []);
+  }, [onLevelChange]);
 
   const handleTapArrow = useCallback(
     (arrowId) => {
@@ -137,6 +140,8 @@ export default function GameScreen({ initialLevel = 1, onHome }) {
         exitTimerRef.current = setTimeout(() => {
           if (willComplete) {
             safeVibrate([0, 40, 40, 40]);
+            saveCurrentLevel(levelNum + 1);
+            onLevelChange?.(levelNum + 1);
             setCompletionStats({
               moves: nextMoves,
               timeSeconds: Math.max(
@@ -176,6 +181,8 @@ export default function GameScreen({ initialLevel = 1, onHome }) {
       moves,
       elapsedSeconds,
       startedAt,
+      levelNum,
+      onLevelChange,
     ]
   );
 

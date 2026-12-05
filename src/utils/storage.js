@@ -34,6 +34,15 @@ export async function loadCachedLevel(levelNumber) {
   return save.cachedLevels?.[String(levelNumber)] || null;
 }
 
+export async function saveCurrentLevel(levelNumber) {
+  if (!Number.isInteger(levelNumber) || levelNumber < 1) return;
+  const save = await loadSaveData();
+  await saveGameData({
+    ...save,
+    currentLevel: levelNumber,
+  });
+}
+
 export async function cacheLevel(levelData) {
   if (!levelData || !Number.isInteger(levelData.id)) return;
   const save = await loadSaveData();
